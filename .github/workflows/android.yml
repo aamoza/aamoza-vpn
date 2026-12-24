@@ -61,9 +61,12 @@ jobs:
           cp -r psiphon-tunnel-core/MobileLibrary/go-mobile "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("$RUNNER_TEMP/gopath/src/golang.org/x/mobile/cmd/gomobile/init.go")
+          import os, re
+          p = Path(os.environ["RUNNER_TEMP"]) / "gopath/src/golang.org/x/mobile/cmd/gomobile/init.go"
           t = p.read_text()
-          t = t.replace('if err := goInstall([]string{"golang.org/x/mobile/cmd/gobind@latest"}, nil); err != nil {\\n\\t\\treturn err\\n\\t}', '// gobind is built from the vendored source earlier in this workflow.')
+          t, n = re.subn(r'\\t// Make sure gobind is up to date\\.\\n\\tif err := goInstall\\(.*?\\n\\t\\}\\n', '', t, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit("Could not patch gomobile init to use the already-built vendored gobind")
           p.write_text(t)
           PY
           cd "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
