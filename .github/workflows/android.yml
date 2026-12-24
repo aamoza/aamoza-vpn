@@ -59,7 +59,13 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/psiphon-tunnel-core" "$RUNNER_TEMP/gopath/src/github.com/Psiphon-Labs/psiphon-tunnel-core"
           mkdir -p "$RUNNER_TEMP/gopath/src/golang.org/x"
           cp -r psiphon-tunnel-core/MobileLibrary/go-mobile "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
-          sed -i 's#golang.org/x/mobile/cmd/gobind@latest#golang.org/x/mobile/cmd/gobind#' "$RUNNER_TEMP/gopath/src/golang.org/x/mobile/cmd/gomobile/init.go"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("$RUNNER_TEMP/gopath/src/golang.org/x/mobile/cmd/gomobile/init.go")
+          t = p.read_text()
+          t = t.replace('if err := goInstall([]string{"golang.org/x/mobile/cmd/gobind@latest"}, nil); err != nil {\\n\\t\\treturn err\\n\\t}', '// gobind is built from the vendored source earlier in this workflow.')
+          p.write_text(t)
+          PY
           cd "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
           GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gomobile
           GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gobind
