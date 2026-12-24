@@ -64,6 +64,8 @@ jobs:
           GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gomobile
           GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gobind
           cd "$GITHUB_WORKSPACE"
+          export GOPATH="$RUNNER_TEMP/gopath"
+          export PATH="$GOPATH/bin:$PATH"
           gomobile init -v
 
       - name: Build tunnel-core AAR
