@@ -60,8 +60,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gopath/src/golang.org/x"
           cp -r psiphon-tunnel-core/MobileLibrary/go-mobile "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
           sed -i 's#golang.org/x/mobile/cmd/gobind@latest#golang.org/x/mobile/cmd/gobind#' "$RUNNER_TEMP/gopath/src/golang.org/x/mobile/cmd/gomobile/init.go"
-          go install golang.org/x/mobile/cmd/gomobile
-          go install golang.org/x/mobile/cmd/gobind
+          cd "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
+          GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gomobile
+          GO111MODULE=off GOPATH="$RUNNER_TEMP/gopath" go install ./cmd/gobind
+          cd "$GITHUB_WORKSPACE"
           gomobile init -v
 
       - name: Build tunnel-core AAR
