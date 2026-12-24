@@ -65,7 +65,7 @@ jobs:
           p = Path(os.environ["RUNNER_TEMP"]) / "gopath/src/golang.org/x/mobile/cmd/gomobile/init.go"
           t = p.read_text()
           start = t.index("// Make sure gobind is up to date.")
-          end = t.index("\\n\\tif buildN", start)
+          end = t.index("\n\tif buildN", start)
           t = t[:start] + t[end+1:]
           p.write_text(t)
           PY
