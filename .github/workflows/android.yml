@@ -166,11 +166,6 @@ jobs:
           else:
               raise SystemExit("Could not find applicationId in app/build.gradle")
           gradle.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          # Enforce compatible modern APK signature schemes.
-          g = gradle.read_text(encoding="utf-8")
-          if "enableV2Signing" not in g:
-              g = g.replace("    buildTypes {", "    signingConfigs {\\n        release {\\n            enableV1Signing true\\n            enableV2Signing true\\n            enableV3Signing true\\n        }\\n    }\\n\\n    buildTypes {", 1)
-          gradle.write_text(g, encoding="utf-8")
           PY
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
