@@ -206,7 +206,12 @@ jobs:
         working-directory: source
         run: |
           keytool -genkeypair -v -keystore aamoza-release.keystore -storepass aamoza-build -alias aamoza -keypass aamoza-build -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aamoza VPN, OU=Android, O=Aamoza, L=Unknown, ST=Unknown, C=US"
-          printf 'STORE_FILE=../aamoza-release.keystore\\nSTORE_PASSWORD=aamoza-build\\nKEY_ALIAS=aamoza\\nKEY_PASSWORD=aamoza-build\\n' > signing.properties
+          PASS="$(openssl rand -hex 16)"
+          echo "STORE_FILE=../aamoza-release.keystore" > signing.properties
+          echo "STORE_PASSWORD=$PASS" >> signing.properties
+          echo "KEY_ALIAS=aamoza" >> signing.properties
+          echo "KEY_PASSWORD=$PASS" >> signing.properties
+          echo "::add-mask::$PASS"
 
       - name: Build release APK
         working-directory: source
