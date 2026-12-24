@@ -147,6 +147,7 @@ jobs:
           g = re.sub(r"applicationId\\s+['\"][^'\"]+['\"]", "applicationId 'com.aamoza.vpn'", g, count=1)
           gradle.write_text(g, encoding="utf-8")
           PY
+          python3 -m pip install --quiet pillow
           python3 - <<'PY'
           from PIL import Image, ImageDraw
           from pathlib import Path
@@ -168,7 +169,6 @@ jobs:
               icon.save(folder/"ic_launcher_round.png")
           im.save("app/src/main/ic_launcher-playstore.png")
           PY
-          python3 -m pip install --quiet pillow
 
       - name: Prepare server list placeholder
         working-directory: source
