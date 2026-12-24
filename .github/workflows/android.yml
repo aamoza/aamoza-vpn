@@ -205,8 +205,8 @@ jobs:
       - name: Create ephemeral signing key
         working-directory: source
         run: |
-          keytool -genkeypair -v -keystore aamoza-release.keystore -storepass aamoza-build -alias aamoza -keypass aamoza-build -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aamoza VPN, OU=Android, O=Aamoza, L=Unknown, ST=Unknown, C=US"
           PASS="$(openssl rand -hex 16)"
+          keytool -genkeypair -v -keystore aamoza-release.keystore -storepass "$PASS" -alias aamoza -keypass "$PASS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aamoza VPN, OU=Android, O=Aamoza, L=Unknown, ST=Unknown, C=US"
           echo "STORE_FILE=../aamoza-release.keystore" > signing.properties
           echo "STORE_PASSWORD=$PASS" >> signing.properties
           echo "KEY_ALIAS=aamoza" >> signing.properties
