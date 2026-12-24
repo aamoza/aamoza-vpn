@@ -152,7 +152,7 @@ jobs:
           for name in ["values/untranslated_strings.xml", "values-fa/strings.xml"]:
               q = Path("app/src/main/res") / name
               t = q.read_text(encoding="utf-8")
-              t = re.sub(r'(<string name="app_name">).*?(</string>)', r'\\1Aamoza VPN\\2', t, count=1)
+              t = t.replace(">Shir o Khorshid<", ">Aamoza VPN<").replace(">شیر و خورشید<", ">Aamoza VPN<")
               t = t.replace("شیر و خورشید", "Aamoza")
               q.write_text(t, encoding="utf-8")
           # Apply a distinct Android application ID while preserving upstream Java namespaces.
