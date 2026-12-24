@@ -165,7 +165,7 @@ jobs:
                   break
           else:
               raise SystemExit("Could not find applicationId in app/build.gradle")
-          gradle.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+          gradle.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
