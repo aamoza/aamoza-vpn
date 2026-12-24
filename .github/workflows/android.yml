@@ -1,0 +1,231 @@
+name: Build Aamoza VPN
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: Shir o Khorshid branch, tag, or commit
+        required: true
+        default: master
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-tunnel-core:
+    name: Build Psiphon tunnel core
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout upstream Android source
+        uses: actions/checkout@v4
+        with:
+          repository: shirokhorshid/shirokhorshid-android
+          ref: ${{ inputs.upstream_ref }}
+          path: source
+
+      - name: Checkout tunnel core
+        uses: actions/checkout@v4
+        with:
+          repository: shirokhorshid/psiphon-tunnel-core
+          ref: shirokhorshid
+          path: psiphon-tunnel-core
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+          cache: false
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;23.1.7779620" "platforms;android-30"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/23.1.7779620" >> "$GITHUB_ENV"
+
+      - name: Prepare Go workspace and vendored gomobile
+        run: |
+          echo "GOPATH=$RUNNER_TEMP/gopath" >> "$GITHUB_ENV"
+          echo "GO111MODULE=off" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/gopath/bin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/gopath/src/github.com/Psiphon-Labs"
+          ln -s "$GITHUB_WORKSPACE/psiphon-tunnel-core" "$RUNNER_TEMP/gopath/src/github.com/Psiphon-Labs/psiphon-tunnel-core"
+          mkdir -p "$RUNNER_TEMP/gopath/src/golang.org/x"
+          cp -r psiphon-tunnel-core/MobileLibrary/go-mobile "$RUNNER_TEMP/gopath/src/golang.org/x/mobile"
+          sed -i 's#golang.org/x/mobile/cmd/gobind@latest#golang.org/x/mobile/cmd/gobind#' "$RUNNER_TEMP/gopath/src/golang.org/x/mobile/cmd/gomobile/init.go"
+          go install golang.org/x/mobile/cmd/gomobile
+          go install golang.org/x/mobile/cmd/gobind
+          gomobile init -v
+
+      - name: Build tunnel-core AAR
+        working-directory: ${{ runner.temp }}/gopath/src/github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/Android
+        run: |
+          REV=$(git -C "$GITHUB_WORKSPACE/psiphon-tunnel-core" rev-parse --short HEAD)
+          FLAGS="-checklinkname=0 -s -w -X github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/buildinfo.buildRev=$REV -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+          export CGO_LDFLAGS="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+          gomobile bind -v -target=android/arm,android/arm64 -tags=PSIPHON_ENABLE_INPROXY -ldflags="$FLAGS" -o psi.aar github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/psi
+          mkdir -p aar_tmp && cd aar_tmp
+          unzip -q ../psi.aar
+          cp ../PsiphonTunnel/AndroidManifest.xml .
+          mkdir -p res/xml
+          cp ../PsiphonTunnel/ca_psiphon_psiphontunnel_backup_rules.xml res/xml/
+          mkdir -p compiled_classes
+          javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_HOME/platforms/android-30/android.jar" -classpath classes.jar -d compiled_classes ../PsiphonTunnel/PsiphonTunnel.java
+          (cd compiled_classes && jar uf ../classes.jar .)
+          echo "-keep class ca.psiphon.** { *; }" >> proguard.txt
+          echo "-keep class psi.** { *; }" >> proguard.txt
+          zip -qr ../ca.psiphon.aar .
+          cp ../ca.psiphon.aar "$GITHUB_WORKSPACE/ca.psiphon.aar"
+
+      - name: Upload tunnel-core AAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: aamoza-tunnel-core
+          path: ca.psiphon.aar
+          retention-days: 1
+
+  build-android:
+    name: Build Aamoza Android APK
+    needs: build-tunnel-core
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout upstream Android source
+        uses: actions/checkout@v4
+        with:
+          repository: shirokhorshid/shirokhorshid-android
+          ref: ${{ inputs.upstream_ref }}
+          path: source
+
+      - name: Download tunnel-core AAR
+        uses: actions/download-artifact@v4
+        with:
+          name: aamoza-tunnel-core
+          path: source/app/libs/
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;23.1.7779620" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/23.1.7779620" >> "$GITHUB_ENV"
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtinfo5 python3-pip
+
+      - name: Apply Aamoza branding and create launcher icon
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/res/values/strings.xml")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("Shir o Khorshid VPN", "Aamoza VPN")
+          s = s.replace("Shir o Khorshid", "Aamoza")
+          if 'name="app_name"' in s:
+              s = re.sub(r'(<string name="app_name">).*?(</string>)', r'\\1Aamoza VPN\\2', s, count=1)
+          else:
+              s = s.replace("</resources>", '    <string name="app_name">Aamoza VPN</string>\\n</resources>')
+          p.write_text(s, encoding="utf-8")
+          # Apply the Aamoza application id while preserving upstream Java namespaces.
+          gradle = Path("app/build.gradle")
+          g = gradle.read_text(encoding="utf-8")
+          g = re.sub(r"applicationId\\s+['\"][^'\"]+['\"]", "applicationId 'com.aamoza.vpn'", g, count=1)
+          gradle.write_text(g, encoding="utf-8")
+          PY
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          S=512
+          im=Image.new("RGBA",(S,S),(8,19,38,255))
+          d=ImageDraw.Draw(im)
+          d.rounded_rectangle((34,34,478,478),radius=112,fill=(10,43,68,255),outline=(37,211,201,255),width=12)
+          d.polygon([(256,78),(402,143),(382,315),(256,430),(130,315),(110,143)],fill=(9,91,111,255),outline=(69,226,214,255))
+          d.line([(174,330),(256,150),(338,330)],fill=(246,250,255,255),width=34)
+          d.line([(207,263),(305,263)],fill=(246,250,255,255),width=28)
+          d.ellipse((324,118,362,156),fill=(255,205,83,255))
+          d.ellipse((150,118,188,156),fill=(255,205,83,255))
+          out=Path("app/src/main/res")
+          for density,size in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
+              folder=out/f"mipmap-{density}"
+              folder.mkdir(parents=True,exist_ok=True)
+              icon=im.resize((size,size),Image.Resampling.LANCZOS)
+              icon.save(folder/"ic_launcher.png")
+              icon.save(folder/"ic_launcher_round.png")
+          im.save("app/src/main/ic_launcher-playstore.png")
+          PY
+          python3 -m pip install --quiet pillow
+
+      - name: Prepare server list placeholder
+        working-directory: source
+        run: |
+          : > server_entries.txt
+          echo "This build has no live server entries: private network credentials were not provided."
+          mkdir -p app/src/main/assets
+
+      - name: Build native crash library
+        working-directory: source
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/23.1.7779620" ./scripts/build-jndcrash-aar.sh
+
+      - name: Create ephemeral signing key
+        working-directory: source
+        run: |
+          keytool -genkeypair -v -keystore aamoza-release.keystore -storepass aamoza-build -alias aamoza -keypass aamoza-build -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aamoza VPN, OU=Android, O=Aamoza, L=Unknown, ST=Unknown, C=US"
+          printf 'STORE_FILE=../aamoza-release.keystore\\nSTORE_PASSWORD=aamoza-build\\nKEY_ALIAS=aamoza\\nKEY_PASSWORD=aamoza-build\\n' > signing.properties
+
+      - name: Build release APK
+        working-directory: source
+        env:
+          PSIPHON_PROPAGATION_CHANNEL_ID: aamoza-vpn
+          PSIPHON_SPONSOR_ID: aamoza
+          PSIPHON_CLIENT_VERSION: '1'
+          PSIPHON_EMBEDDED_SERVER_LIST_FILE: server_entries.txt
+          PSIPHON_FEEDBACK_ENCRYPTION_PUBLIC_KEY: ''
+          PSIPHON_FEEDBACK_UPLOAD_URLS_JSON: '[]'
+          PSIPHON_REMOTE_SERVER_LIST_URLS_JSON: '[]'
+          PSIPHON_OBFUSCATED_SERVER_LIST_ROOT_URLS_JSON: '[]'
+          PSIPHON_REMOTE_SERVER_LIST_SIGNATURE_PUBLIC_KEY: ''
+          PSIPHON_SERVER_ENTRY_SIGNATURE_PUBLIC_KEY: ''
+          PSIPHON_SERVER_ENTRY_EXCHANGE_OBFUSCATION_KEY: ''
+          PSIPHON_INFO_LINK_URL: https://github.com/aamoza/aamoza-vpn
+          PSIPHON_FAQ_URL: https://github.com/aamoza/aamoza-vpn
+          PSIPHON_GET_NEW_VERSION_URL: https://github.com/aamoza/aamoza-vpn/releases
+          PSIPHON_GET_NEW_VERSION_EMAIL: ''
+          PSIPHON_DATA_COLLECTION_INFO_URL: https://github.com/aamoza/aamoza-vpn
+          PSIPHON_CONDUIT_COMPARTMENT_ID: ''
+        run: |
+          export APP_VERSION_NAME="$(date -u +%Y.%m.%d)"
+          export APP_VERSION_RUN="${GITHUB_RUN_NUMBER}"
+          ./gradlew --no-daemon clean assembleRelease
+
+      - name: Rename and checksum APK
+        working-directory: source
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' -type f | head -n 1)
+          test -n "$APK"
+          cp "$APK" "$GITHUB_WORKSPACE/Aamoza-VPN.apk"
+          sha256sum "$GITHUB_WORKSPACE/Aamoza-VPN.apk" > "$GITHUB_WORKSPACE/Aamoza-VPN.apk.sha256"
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aamoza-VPN-Android-APK
+          path: |
+            Aamoza-VPN.apk
+            Aamoza-VPN.apk.sha256
+          retention-days: 30
