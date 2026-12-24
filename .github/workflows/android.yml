@@ -166,28 +166,44 @@ jobs:
           else:
               raise SystemExit("Could not find applicationId in app/build.gradle")
           gradle.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          # Enforce compatible modern APK signature schemes.
+          g = gradle.read_text(encoding="utf-8")
+          if "enableV2Signing" not in g:
+              g = g.replace("    buildTypes {", "    signingConfigs {\\n        release {\\n            enableV1Signing true\\n            enableV2Signing true\\n            enableV3Signing true\\n        }\\n    }\\n\\n    buildTypes {", 1)
+          gradle.write_text(g, encoding="utf-8")
           PY
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
-          from PIL import Image, ImageDraw
+          from PIL import Image, ImageDraw, ImageFont
           from pathlib import Path
           S=512
-          im=Image.new("RGBA",(S,S),(8,19,38,255))
+          im=Image.new("RGBA",(S,S),(5,13,31,255))
           d=ImageDraw.Draw(im)
-          d.rounded_rectangle((34,34,478,478),radius=112,fill=(10,43,68,255),outline=(37,211,201,255),width=12)
-          d.polygon([(256,78),(402,143),(382,315),(256,430),(130,315),(110,143)],fill=(9,91,111,255),outline=(69,226,214,255))
-          d.line([(174,330),(256,150),(338,330)],fill=(246,250,255,255),width=34)
-          d.line([(207,263),(305,263)],fill=(246,250,255,255),width=28)
-          d.ellipse((324,118,362,156),fill=(255,205,83,255))
-          d.ellipse((150,118,188,156),fill=(255,205,83,255))
+          d.rounded_rectangle((22,22,490,490),radius=108,fill=(7,28,52,255),outline=(30,211,211,255),width=10)
+          # Shield frame
+          shield=[(256,62),(410,126),(394,292),(256,430),(118,292),(102,126)]
+          d.polygon(shield,fill=(7,57,82,255),outline=(54,221,221,255),width=9)
+          # Stylized wings / phoenix strokes
+          d.polygon([(126,190),(196,130),(246,166),(205,183),(165,231)],fill=(28,205,218,255))
+          d.polygon([(386,190),(316,130),(266,166),(307,183),(347,231)],fill=(28,205,218,255))
+          d.polygon([(155,225),(215,190),(247,220),(206,232),(174,267)],fill=(12,137,190,255))
+          d.polygon([(357,225),(297,190),(265,220),(306,232),(338,267)],fill=(12,137,190,255))
+          # Central A mark and warm speed stroke
+          d.polygon([(256,144),(328,320),(294,320),(256,220),(218,320),(184,320)],fill=(242,250,255,255))
+          d.polygon([(222,274),(294,274),(306,296),(213,296)],fill=(255,174,58,255))
+          d.arc((178,270,334,370),190,345,fill=(255,174,58,255),width=13)
+          # Wi-Fi signal at base
+          d.arc((205,328,307,416),210,330,fill=(48,225,218,255),width=8)
+          d.arc((222,346,290,405),210,330,fill=(48,225,218,255),width=8)
+          d.ellipse((250,389,262,401),fill=(48,225,218,255))
           out=Path("app/src/main/res")
           for density,size in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
               folder=out/f"mipmap-{density}"
               folder.mkdir(parents=True,exist_ok=True)
               icon=im.resize((size,size),Image.Resampling.LANCZOS)
-              icon.save(folder/"ic_launcher.png")
-              icon.save(folder/"ic_launcher_round.png")
-          im.save("app/src/main/ic_launcher-playstore.png")
+              icon.save(folder/"ic_launcher.png",optimize=True)
+              icon.save(folder/"ic_launcher_round.png",optimize=True)
+          im.save("app/src/main/ic_launcher-playstore.png",optimize=True)
           PY
 
       - name: Prepare server list placeholder
@@ -237,6 +253,17 @@ jobs:
           export APP_VERSION_NAME="$(date -u +%Y.%m.%d)"
           export APP_VERSION_RUN="${GITHUB_RUN_NUMBER}"
           ./gradlew --no-daemon clean assembleRelease
+
+      - name: Verify APK signature and package metadata
+        working-directory: source
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' -type f | head -n 1)
+          test -n "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT" dump badging "$APK" | head -n 8
+          "$APKSIGNER" verify --verbose "$APK" 2>&1 | tee "$GITHUB_WORKSPACE/apk-signature-verification.txt"
 
       - name: Rename and checksum APK
         working-directory: source
